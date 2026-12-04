@@ -1,0 +1,73 @@
+/* ===== 結果画面（/loto6/result/）専用：球のはみ出し修正 ＋ 6球そろい演出 =====
+   - このファイルは result/index.html からのみ読み込む（トップ画面には影響しない）。
+   - 球の個別の出現アニメ（ボヨーン）や result.js は変更しない。
+   - 6球が揃った瞬間（.is-complete）に、虹色の光を追加する。 */
+
+/* --- 1) 球のはみ出し修正：6球＋強調拡大(×1.16)が画面幅に収まる大きさにする --- */
+.result-stage .nexus-balls{
+  gap: clamp(3px, 1.4vw, 10px);
+  padding-left: 2px;
+  padding-right: 2px;
+}
+.result-stage .nexus-balls .ball{
+  width: clamp(40px, 12.8vw, 88px);
+  height: clamp(40px, 12.8vw, 88px);
+  font-size: clamp(15px, 4.9vw, 32px);
+  z-index: 1;
+}
+
+/* --- 2) 6球そろい：虹色の光 --- */
+@keyframes fxRainbowFlow { to { background-position: 200% 0; } }
+@keyframes fxAuraIn {
+  0%   { opacity: 0;   transform: scaleX(.55) scaleY(.7); }
+  35%  { opacity: 1;   transform: scaleX(1.04) scaleY(1.12); }
+  100% { opacity: .78; transform: scaleX(1) scaleY(1); }
+}
+@keyframes fxRingColor {
+  0%   { outline-color: #ff4d6d; }
+  17%  { outline-color: #ffb13b; }
+  34%  { outline-color: #ffe94d; }
+  51%  { outline-color: #42e68a; }
+  68%  { outline-color: #43b0ff; }
+  85%  { outline-color: #b06bff; }
+  100% { outline-color: #ff4d6d; }
+}
+
+/* 球の背後に広がる虹のオーラ */
+.result-stage .nexus-balls::after{
+  content: "";
+  position: absolute;
+  left: -3%; right: -3%; top: 12%; bottom: 8%;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 0;
+  background: linear-gradient(90deg,#ff3b6b,#ff9f1c,#ffe14d,#3ddc84,#3aa8ff,#8a5cff,#ff3bd4,#ff3b6b,#ff9f1c,#ffe14d,#3ddc84,#3aa8ff,#8a5cff,#ff3bd4,#ff3b6b);
+  background-size: 200% 100%;
+  filter: blur(20px);
+  opacity: 0;
+}
+.result-stage .nexus-balls.is-complete::after{
+  animation: fxAuraIn .9s ease-out .1s both, fxRainbowFlow 3.2s linear .1s infinite;
+}
+
+/* 足元の光の帯も虹色に */
+.result-stage .nexus-balls.is-complete::before{
+  background: linear-gradient(90deg,#ff3b6b,#ff9f1c,#ffe14d,#3ddc84,#3aa8ff,#8a5cff,#ff3bd4,#ff3b6b,#ff9f1c,#ffe14d,#3ddc84,#3aa8ff,#8a5cff,#ff3bd4,#ff3b6b);
+  background-size: 200% 100%;
+  box-shadow: 0 0 18px rgba(255,255,255,.55), 0 0 42px rgba(138,92,255,.55);
+  animation: fxRainbowFlow 3.2s linear infinite;
+}
+
+/* 各球のふちが虹色に変わる（元の「落ち着く」動きは維持） */
+.result-stage .nexus-balls.is-complete .ball.is-shown{
+  animation: luxurySettle .78s cubic-bezier(.2,.9,.22,1.35) both,
+             fxRingColor 2.4s linear .5s infinite;
+  outline-width: 2px;
+}
+
+/* 動きを減らす設定の端末では、光は出すが動かさない */
+@media (prefers-reduced-motion: reduce){
+  .result-stage .nexus-balls.is-complete::after{ animation: none; opacity: .7; }
+  .result-stage .nexus-balls.is-complete::before{ animation: none; }
+  .result-stage .nexus-balls.is-complete .ball.is-shown{ animation: none; outline-color: #ffe94d; }
+}
