@@ -15,6 +15,8 @@ FRONTEND_BASE_URL = "https://ai-hunter.jp"
 ALLOWED_ORIGINS = "https://ai-hunter.jp"
 # 研究用の自動予測。"true" にした時だけcronが動く（既定は停止）
 RESEARCH_ENABLED = "true"
+# 当せん番号の自動取り込み（みずほ銀行の公式CSV・追加のみ）。止める時は "false" に
+AUTO_INGEST_ENABLED = "true"
 
 [triggers]
 # 10分おき。RESEARCH_ENABLED が "true" でない間は、何もせず終了する

@@ -4,6 +4,7 @@ import { createCheckoutSession, verifyStripeSignature } from './lib/stripe.js';
 import { handleCheckoutSessionCompleted, WebhookIgnored } from './lib/webhook.js';
 import { checkRateLimit, clientIdentifier } from './lib/ratelimit.js';
 import { corsHeaders, handlePreflight } from './lib/cors.js';
+import { autoIngestDraw } from './lib/auto_ingest.js';
 import { processDraw, backfillPrediction, captureFeatures, catchUpPredictions } from './lib/tracking.js';
 import { publicSummary, purchaserDetail } from './lib/summary.js';
 import { runResearchTick, researchPublic, researchBatchPublic } from './lib/research.js';
@@ -645,10 +646,18 @@ async function handleRecoverRedeem(request, env, cors) {
   return json({ payments: issued }, 200, cors);
 }
 
-async function handleDrawIngest(request,env){
- const auth=request.headers.get('authorization'); if(!env.DRAW_INGEST_SECRET||auth!==`Bearer ${env.DRAW_INGEST_SECRET}`)return errorResponse(401,'unauthorized','unauthorized'); let b;try{b=await request.json()}catch{return errorResponse(400,'invalid_body','invalid body')}
- const nums=[...(b.numbers||[])].map(Number).sort((a,b)=>a-b); if(nums.length!==6||new Set(nums).size!==6||nums[0]<1||nums[5]>43||!Number.isInteger(Number(b.bonus_number))||nums.includes(Number(b.bonus_number)))return errorResponse(400,'invalid_draw','invalid draw');
- const drawId=b.draw_id||`loto6-${b.draw_number}`; await env.DB.prepare(`INSERT OR IGNORE INTO lottery_draws(draw_id,draw_number,draw_date,n1,n2,n3,n4,n5,n6,bonus_number,source) VALUES(?,?,?,?,?,?,?,?,?,?,?)`).bind(drawId,Number(b.draw_number),b.draw_date,...nums,Number(b.bonus_number),b.source).run(); const out=await processDraw(env.DB,drawId); return json({draw_id:drawId,...out});
+async function handleDrawIngest(request,env,cors={}){
+ const auth=request.headers.get('authorization'); if(!env.DRAW_INGEST_SECRET||auth!==`Bearer ${env.DRAW_INGEST_SECRET}`)return errorResponse(401,'unauthorized','unauthorized',cors); let b;try{b=await request.json()}catch{return errorResponse(400,'invalid_body','invalid body',cors)}
+ const nums=[...(b.numbers||[])].map(Number).sort((a,b)=>a-b); if(nums.length!==6||new Set(nums).size!==6||nums[0]<1||nums[5]>43||!Number.isInteger(Number(b.bonus_number))||nums.includes(Number(b.bonus_number))||Number(b.bonus_number)<1||Number(b.bonus_number)>43)return errorResponse(400,'invalid_draw','invalid draw',cors);
+ const drawNumber=Number(b.draw_number); if(!Number.isInteger(drawNumber)||drawNumber<1||!/^\d{4}-\d{2}-\d{2}$/.test(String(b.draw_date||'')))return errorResponse(400,'invalid_draw','invalid draw',cors);
+ const drawId=b.draw_id||`loto6-${drawNumber}`;
+ // 登録した結果は後から直せないため、「直前の回の次の番号」以外、または既に登録済みの回は、登録しない（確認用dry_runも可）
+ const last=await env.DB.prepare('SELECT MAX(draw_number) AS m FROM lottery_draws').first(); const m=last&&last.m;
+ const exists=await env.DB.prepare('SELECT draw_number FROM lottery_draws WHERE draw_id=? OR draw_number=?').bind(drawId,drawNumber).first();
+ if(exists)return json({already_exists:true,draw_id:drawId},200,cors);
+ if(m&&drawNumber!==m+1)return json({error:{code:'not_next_draw',message:'expected_next',expected:m+1}},409,cors);
+ if(b.dry_run)return json({dry_run:true,ok:true,draw_id:drawId,expected:m?m+1:null},200,cors);
+ await env.DB.prepare(`INSERT OR IGNORE INTO lottery_draws(draw_id,draw_number,draw_date,n1,n2,n3,n4,n5,n6,bonus_number,source) VALUES(?,?,?,?,?,?,?,?,?,?,?)`).bind(drawId,drawNumber,b.draw_date,...nums,Number(b.bonus_number),String(b.source||'manual_admin')).run(); const out=await processDraw(env.DB,drawId); return json({draw_id:drawId,...out},200,cors);
 }
 
 export default {
@@ -709,7 +718,7 @@ export default {
       ) {
         return errorResponse(410, 'gone', 'この公開APIは終了しました。集計は /api/public/summary と /api/public/research をご利用ください', cors);
       }
-      if (request.method === 'POST' && pathname === '/api/admin/draws') { return await handleDrawIngest(request,env); }
+      if (request.method === 'POST' && pathname === '/api/admin/draws') { return await handleDrawIngest(request,env,cors); }
       return errorResponse(404, 'not_found', 'not found', cors);
     } catch (err) {
       return errorResponse(500, 'internal_error', '内部エラーが発生しました', cors);
@@ -724,6 +733,10 @@ export default {
   async scheduled(event, env, ctx) {
     // 購入済み予測の追いつき判定（追加のみ・既存行は変更しない）。研究記録とは独立。
     ctx.waitUntil(catchUpPredictions(env.DB).catch(() => {}));
+    // 当せん番号の自動取り込み（追加のみ）。AUTO_INGEST_ENABLED が 'true' の時だけ動く停止スイッチ付き
+    if (env.AUTO_INGEST_ENABLED === 'true') {
+      ctx.waitUntil(autoIngestDraw(env.DB, (event && event.scheduledTime) || Date.now()).catch(() => {}));
+    }
     if (env.RESEARCH_ENABLED !== 'true') return;
     ctx.waitUntil(
       runResearchTick(env.DB, new Date((event && event.scheduledTime) || Date.now())).catch(() => {})

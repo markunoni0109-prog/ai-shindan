@@ -22,7 +22,7 @@ export function corsHeaders(env, request) {
   return {
     'access-control-allow-origin': allowed,
     'access-control-allow-methods': 'GET,POST,OPTIONS',
-    'access-control-allow-headers': 'content-type',
+    'access-control-allow-headers': 'content-type,authorization',
     vary: 'origin',
   };
 }

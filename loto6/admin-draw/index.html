@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex,nofollow" />
+<title>抽せん結果の登録</title>
+<style>
+body{font-family:-apple-system,"Hiragino Sans",sans-serif;margin:0;padding:16px;background:#f6f6f8;color:#111;line-height:1.6}
+h1{font-size:20px;margin:0 0 12px}
+label{display:block;font-size:14px;margin-top:14px;color:#444}
+input,textarea{width:100%;box-sizing:border-box;font-size:17px;padding:12px;border:1px solid #bbb;border-radius:10px;background:#fff}
+button{width:100%;font-size:18px;padding:14px;margin-top:16px;border:0;border-radius:10px;background:#4b2a9a;color:#fff}
+button.sub{background:#fff;color:#333;border:1px solid #999}
+button:disabled{opacity:.4}
+#out{white-space:pre-wrap;margin-top:16px;padding:12px;border-radius:10px;background:#fff;border:1px solid #ddd;font-size:16px}
+.ok{border-color:#2a8a3a !important}.ng{border-color:#c33 !important;color:#a00}
+small{color:#666}
+</style>
+</head>
+<body>
+<h1>抽せん結果の登録</h1>
+<small>登録した結果は、あとから直せません。確認の画面で、数字をよく見てください。</small>
+<label>合言葉</label>
+<input id="key" type="password" autocomplete="off" />
+<label>結果（回号、日付、本数字6個、ボーナスの順）</label>
+<textarea id="line" rows="3" placeholder="2161,2026-12-07,3,9,13,21,40,41,18"></textarea>
+<button id="check">確認する</button>
+<div id="out" hidden></div>
+<button id="go" hidden>この内容で登録する</button>
+<button id="cancel" class="sub" hidden>やめる</button>
+<script src="../js/api-config.js"></script>
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  var KEY='drawAdminKey';
+  try{var k=localStorage.getItem(KEY);if(k)$('key').value=k}catch(e){}
+  var pending=null;
+  function show(t,cls){var o=$('out');o.hidden=false;o.textContent=t;o.className=cls||''}
+  function parse(text){
+    var m=text.match(/(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
+    if(!m)return {err:'日付が見つかりません（例: 2026-12-07）'};
+    var date=m[1]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[3]).slice(-2);
+    var rest=text.replace(m[0],' ');
+    var nums=(rest.match(/\d+/g)||[]).map(Number);
+    if(nums.length!==8)return {err:'数字の数が合いません。回号1個、本数字6個、ボーナス1個の、合計8個が必要です（今は'+nums.length+'個）'};
+    return {draw_number:nums[0],draw_date:date,numbers:nums.slice(1,7).sort(function(a,b){return a-b}),bonus_number:nums[7]};
+  }
+  function base(){var c=window.ApiConfig&&window.ApiConfig.BASE_URL;return c}
+  function post(body){
+    return fetch(base()+'/api/admin/draws',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+$('key').value.trim()},body:JSON.stringify(body)}).then(function(r){return r.json().catch(function(){return {}}).then(function(j){return {status:r.status,body:j}})});
+  }
+  function fmt(d){return '第'+d.draw_number+'回（'+d.draw_date+'）\n本数字: '+d.numbers.map(function(n){return ('0'+n).slice(-2)}).join(' - ')+'\nボーナス: '+('0'+d.bonus_number).slice(-2)}
+  $('check').onclick=function(){
+    $('go').hidden=true;$('cancel').hidden=true;pending=null;
+    var p=parse($('line').value);
+    if(p.err){show(p.err,'ng');return}
+    if(!$('key').value.trim()){show('合言葉を入れてください','ng');return}
+    p.source='manual_admin';
+    $('check').disabled=true;
+    post(Object.assign({dry_run:true},p)).then(function(r){
+      $('check').disabled=false;
+      if(r.status===401){show('合言葉が違います','ng');return}
+      if(r.body&&r.body.already_exists){show(fmt(p)+'\n\nこの回は、すでに登録されています。','ng');return}
+      if(r.status===409){show(fmt(p)+'\n\n次に登録できる回は、第'+r.body.error.expected+'回です。先にその回を登録してください。','ng');return}
+      if(r.status!==200||!r.body.ok){show('登録できません。数字を確認してください（重複や範囲外があるかもしれません）','ng');return}
+      try{localStorage.setItem(KEY,$('key').value.trim())}catch(e){}
+      pending=p;show(fmt(p)+'\n\n間違いなければ、下の「登録する」を押します。','ok');$('go').hidden=false;$('cancel').hidden=false;
+    }).catch(function(){$('check').disabled=false;show('通信できませんでした。電波を確認して、もう一度どうぞ','ng')});
+  };
+  $('cancel').onclick=function(){pending=null;$('go').hidden=true;$('cancel').hidden=true;$('out').hidden=true};
+  $('go').onclick=function(){
+    if(!pending)return;$('go').disabled=true;
+    post(pending).then(function(r){
+      $('go').disabled=false;$('go').hidden=true;$('cancel').hidden=true;
+      if(r.status===200&&!r.body.already_exists){show(fmt(pending)+'\n\n登録しました。','ok');pending=null;$('line').value=''}
+      else show('登録できませんでした（'+r.status+'）','ng');
+    }).catch(function(){$('go').disabled=false;show('通信できませんでした。登録できたか分からないので、もう一度「確認する」を押してください','ng')});
+  };
+})();
+</script>
+</body>
+</html>
