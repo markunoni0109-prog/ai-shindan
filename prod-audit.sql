@@ -38,7 +38,7 @@ UNION ALL SELECT 'C_count_prediction_generation_features', (SELECT COUNT(*) FROM
 UNION ALL SELECT 'C_count_lottery_draws', (SELECT COUNT(*) FROM lottery_draws), '適用前後で一致'
 UNION ALL SELECT 'C_count_recovery_requests', (SELECT COUNT(*) FROM recovery_requests), '適用前後で一致'
 UNION ALL SELECT 'D1_plan_code_distribution',
-       COALESCE((SELECT group_concat(plan_code || ':' || n, ', ') FROM (SELECT plan_code, COUNT(*) AS n FROM payments GROUP BY plan_code ORDER BY plan_code)), '-'),
+       COALESCE((SELECT group_concat(plan_code || CASE WHEN amt=1 THEN '(無料)' ELSE '' END || ':' || n, ', ') FROM (SELECT plan_code, (amount=0) AS amt, COUNT(*) AS n FROM payments GROUP BY plan_code, (amount=0) ORDER BY plan_code, amt)), '-'),
        '適用前後で一致（legacy singleの有無を確認）'
 UNION ALL SELECT 'D2_predictions_fingerprint',
        (SELECT COUNT(*) || '|id:' || COALESCE(MIN(id),'-') || '-' || COALESCE(MAX(id),'-') || '|seq_sum:' || COALESCE(SUM(display_sequence),0) || '|id_sum:' || COALESCE(SUM(id),0) || '|num_sum:' || COALESCE(SUM(number_1+number_2+number_3+number_4+number_5+number_6),0) FROM predictions),

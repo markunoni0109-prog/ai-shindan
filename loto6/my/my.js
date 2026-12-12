@@ -23,7 +23,7 @@
 
   const PLAN_LABELS = {
     pack5: '5予測（¥300）',
-    pack10: '10予測（¥500）',
+    pack10: '10予測（¥300）',
     pack30: '30予測（¥1,000）',
     pack50: '50予測（¥1,500）',
     free: '無料AI数字分析（FREE BETA）',

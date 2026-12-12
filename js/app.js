@@ -127,8 +127,8 @@
    * 無料生成(startFreeGenerate)は削除せず温存（FREE BETA再開時用）。
    * ============================================================ */
   // 販売プランは5予測・300円（pack5）のみ。金額・件数はサーバー側(plans.js)が正本。
-  const PLAN_CODE = 'pack5';
-  const PLAN_COUNT = 5;
+  const PLAN_CODE = 'pack10';
+  const PLAN_COUNT = 10;
 
   async function startCheckout() {
     if (busy) return;

@@ -1,7 +1,7 @@
 /**
  * plans.js
  * ------------------------------------------------------------------
- * 商品カタログ（現行の販売仕様：5予測300円（pack5）のみ）。
+ * 商品カタログ（現行の販売仕様：10予測300円（pack10）のみ。初回のみ5予測を無料＝金額0のpack5として発行）。
  * 商品思想：少額でAI予測を遊び、その予測をPermanent Trackingで継続研究する。
  * 金額・発行予測数はサーバー側のこの1箇所だけで定義し、クライアントからの
  * 指定値は一切信用しない（checkout/create・webhook双方でここを参照する）。
@@ -25,8 +25,10 @@
  * ------------------------------------------------------------------
  */
 export const PLAN_CATALOG = Object.freeze({
-  pack5: Object.freeze({ amount: 300, allowed_predictions: 5, label: '5予測', purchasable: true }),
-  pack10: Object.freeze({ amount: 500, allowed_predictions: 10, label: '10予測', purchasable: false, bulk: true }),
+  // 【2026-12-12 変更】販売は pack10（10予測・300円）。pack5 は過去の購入・初回無料(金額0)の履歴整合のため
+  // カタログに残すが、販売はしない。
+  pack5: Object.freeze({ amount: 300, allowed_predictions: 5, label: '5予測', purchasable: false, bulk: true }), // bulk: テスト環境(BULK_PLANS_ENABLED)でのみ購入可。本番は販売しない
+  pack10: Object.freeze({ amount: 300, allowed_predictions: 10, label: '10予測', purchasable: true }),
   pack30: Object.freeze({ amount: 1000, allowed_predictions: 30, label: '30予測', purchasable: false, bulk: true }),
   pack50: Object.freeze({ amount: 1500, allowed_predictions: 50, label: '50予測', purchasable: false, bulk: true }),
   // FREE PUBLIC BETA（新プランの追加のみ。claimEntitlement()が

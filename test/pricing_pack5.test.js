@@ -11,13 +11,13 @@ import {
 } from './stripeMock.js';
 
 /**
- * 【正式料金仕様】5予測300円 / 10予測500円 / 30予測1,000円 / 50予測1,500円
+ * 【正式料金仕様】5予測300円 / 10予測300円 / 30予測1,000円 / 50予測1,500円
  * （統括Open正式指示）。期待値はここに独立して書き下ろし、
  * カタログ(src/lib/plans.js)が仕様どおりであることを検証する。
  */
 const SPEC = {
   pack5: { amount: 300, count: 5 },
-  pack10: { amount: 500, count: 10 },
+  pack10: { amount: 300, count: 10 },
   pack30: { amount: 1000, count: 30 },
   pack50: { amount: 1500, count: 50 },
 };
@@ -84,31 +84,31 @@ async function assertChainValid(db) {
 }
 
 // ---- QA 1-4: 商品仕様 ----
-test('QA1-4: カタログは正式仕様どおり（5/300・10/500・30/1000・50/1500）で、購入可能プランはこの4つだけ', () => {
+test('QA1-4: カタログは正式仕様どおり（5/300・10/300・30/1000・50/1500）。既定の購入可能プランはpack10だけ', () => {
   for (const [code, spec] of Object.entries(SPEC)) {
     assert.equal(PLAN_CATALOG[code].amount, spec.amount, `${code}の金額`);
     assert.equal(PLAN_CATALOG[code].allowed_predictions, spec.count, `${code}の件数`);
   }
-  // 販売仕様：既定では pack5（300円・5件）だけが購入可能。pack10/30/50は販売しない。
+  // 販売仕様（2026-12-12〜）：既定では pack10（300円・10件）だけが購入可能。pack5/30/50は販売しない。
   const purchasable = Object.keys(PLAN_CATALOG).filter((c) => isPurchasablePlan(c)).sort();
-  assert.deepEqual(purchasable, ['pack5']);
-  assert.equal(isPurchasablePlan('pack5'), true);
-  for (const c of ['pack10', 'pack30', 'pack50']) {
+  assert.deepEqual(purchasable, ['pack10']);
+  assert.equal(isPurchasablePlan('pack10'), true);
+  for (const c of ['pack5', 'pack30', 'pack50']) {
     assert.equal(isPurchasablePlan(c), false, `${c}は既定で購入不可`);
     assert.equal(isPurchasablePlan(c, { allowBulk: true }), true, `${c}はBULK有効時のみ`);
   }
 });
 
-test('販売仕様: 本番相当env（BULK未設定）では pack5だけがStripeへ進み、pack10/30/50は invalid_plan_code', async () => {
+test('販売仕様: 本番相当env（BULK未設定）では pack10だけがStripeへ進み、pack5/30/50は invalid_plan_code', async () => {
   const db = createTestDb(); const { env, sent } = envWithCapture(db);
   delete env.BULK_PLANS_ENABLED;
-  for (const code of ['pack10', 'pack30', 'pack50']) {
+  for (const code of ['pack5', 'pack30', 'pack50']) {
     const r = await worker.fetch(req('POST', '/api/checkout/create', { plan_code: code }), env);
     assert.equal(r.status, 400, code);
     assert.equal((await r.json()).error.code, 'invalid_plan_code');
   }
   assert.equal(sent.length, 0, 'Stripeへは1件も送られない');
-  const ok = await worker.fetch(req('POST', '/api/checkout/create', { plan_code: 'pack5' }), env);
+  const ok = await worker.fetch(req('POST', '/api/checkout/create', { plan_code: 'pack10' }), env);
   assert.equal(ok.status, 200);
   assert.equal(sent.length, 1);
 });

@@ -197,7 +197,7 @@ test('同じメールで複数購入していれば、復旧で全購入分の�
     const tokenHash = await hashClaimToken(createBody.claim_token);
     const intentRow = await env.DB.prepare('SELECT stripe_checkout_session_id FROM purchase_intents WHERE claim_token_hash=?').bind(tokenHash).first();
     const sessionId = intentRow.stripe_checkout_session_id;
-    const amountTotal = planCode === 'pack5' ? 300 : 500;
+    const amountTotal = 300; // pack5・pack10とも300円
     await sendSignedWebhook(env, buildCheckoutSessionCompletedEvent({ eventId: `evt_multi_${planCode}`, sessionId, amountTotal, paymentIntentId: `pi_${sessionId}`, customerEmail: email }));
     await worker.fetch(req('POST', '/api/predictions/claim', { claim_token: createBody.claim_token }), env);
   }

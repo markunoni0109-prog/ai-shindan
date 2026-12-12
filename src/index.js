@@ -380,6 +380,53 @@ async function handleFreeGenerate(request, env, cors) {
 }
 
 /**
+ * 初回5予測の無料提供（一人一回・anon_id単位）。決済(Stripe)は使わない。
+ * 金額0・plan_code='pack5'・5予測のentitlementを1つ発行し、実際の数字生成は既存の
+ * /api/predictions/claim(claimEntitlement)が行う。付与の記録(welcome_grants)・payments・
+ * purchase_entitlementsは、1つのbatch(=1トランザクション)で作るため、途中失敗でも半端に残らない。
+ * 同時に2回届いても、welcome_grantsのPRIMARY KEYで片方が必ず失敗する。
+ * 売上と混ざらないよう、無料分は amount=0 で必ず区別できる。
+ */
+async function handleWelcomeGenerate(request, env, cors) {
+  const rlIp = await checkRateLimit(env.DB, { key: `welcome-ip:${clientIdentifier(request)}`, limit: 10, windowSeconds: 60 });
+  if (!rlIp.allowed) return errorResponse(429, 'rate_limited', 'しばらくしてから再度お試しください', cors);
+  let body;
+  try { body = await request.json(); } catch { return errorResponse(400, 'invalid_body', 'リクエストボディが不正です', cors); }
+  const anonId = body?.anon_id;
+  if (!isValidAnonId(anonId)) return errorResponse(400, 'invalid_anon_id', 'anon_idが不正です', cors);
+  const rlAnon = await checkRateLimit(env.DB, { key: `welcome-anon:${anonId}`, limit: 10, windowSeconds: 60 });
+  if (!rlAnon.allowed) return errorResponse(429, 'rate_limited', 'しばらくしてから再度お試しください', cors);
+
+  const plainToken = generateClaimToken();
+  const tokenHash = await hashClaimToken(plainToken);
+  const nowIso = new Date().toISOString();
+
+  // 付与済みで、まだ受け取っていない(active)場合：通信断からの復旧。新しい受け取りキーに差し替えて返す
+  const active = await env.DB.prepare(`SELECT id, allowed_predictions FROM purchase_entitlements WHERE anon_id = ? AND status = 'active'`).bind(anonId).first();
+  if (active) {
+    if (active.allowed_predictions !== 5) return errorResponse(409, 'other_entitlement_active', '別の受け取りが残っています', cors);
+    await env.DB.prepare(`UPDATE purchase_entitlements SET claim_token_hash = ? WHERE id = ? AND status = 'active'`).bind(tokenHash, active.id).run();
+    return json({ outcome: 'recovered', claim_token: plainToken, plan_code: 'pack5', allowed_predictions: 5, welcome: true }, 200, cors);
+  }
+  const used = await env.DB.prepare(`SELECT anon_id FROM welcome_grants WHERE anon_id = ?`).bind(anonId).first();
+  if (used) return errorResponse(409, 'welcome_already_used', '初回無料は、すでにご利用済みです', cors);
+
+  const paymentPublicId = generatePublicId('payment');
+  const entitlementPublicId = generatePublicId('entitlement');
+  try {
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO welcome_grants (anon_id, granted_at) VALUES (?, ?)`).bind(anonId, nowIso),
+      env.DB.prepare(`INSERT INTO payments (payment_public_id, plan_code, amount, currency, payment_status, paid_at) VALUES (?, 'pack5', 0, 'jpy', 'paid', ?)`).bind(paymentPublicId, nowIso),
+      env.DB.prepare(`INSERT INTO purchase_entitlements (entitlement_public_id, payment_id, allowed_predictions, status, claim_token_hash, anon_id) VALUES (?, (SELECT id FROM payments WHERE payment_public_id = ?), 5, 'active', ?, ?)`).bind(entitlementPublicId, paymentPublicId, tokenHash, anonId),
+    ]);
+  } catch (err) {
+    // 同時リクエストで、先に付与された(PRIMARY KEY / active一意制約に衝突)
+    return errorResponse(409, 'welcome_already_used', '初回無料は、すでにご利用済みです', cors);
+  }
+  return json({ outcome: 'created', claim_token: plainToken, plan_code: 'pack5', allowed_predictions: 5, welcome: true }, 200, cors);
+}
+
+/**
  * 購入者専用「マイ予測」。access_token（256bit乱数の秘密値）を持つ本人だけが、
  * その1回の購入（payment）に紐づく全予測・Permanent Tracking結果を
  * 何度でも再閲覧できる。URLクエリではなくPOST bodyでtokenを受け取ることで、
@@ -678,10 +725,15 @@ export default {
         return await handleCheckoutCreate(request, env, cors);
       }
       if (request.method === 'POST' && pathname === '/api/free/generate') {
+        // 24時間1口の無料枠は、画面からも外してあるため、サーバー側も既定で閉じる（FREE_DAILY_ENABLED='true'の時だけ開く）
+        if (env.FREE_DAILY_ENABLED !== 'true') return errorResponse(410, 'free_daily_closed', 'この無料枠は現在提供していません', cors);
         return await handleFreeGenerate(request, env, cors);
       }
       if (request.method === 'GET' && pathname === '/api/purchases/status') {
         return await handlePurchaseStatus(request, env, cors);
+      }
+      if (request.method === 'POST' && pathname === '/api/welcome/generate') {
+        return await handleWelcomeGenerate(request, env, cors);
       }
       if (request.method === 'POST' && pathname === '/api/predictions/claim') {
         return await handleClaim(request, env, cors);

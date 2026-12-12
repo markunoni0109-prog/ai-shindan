@@ -140,7 +140,7 @@ test('Webhook冪等性: まとめ買い(pack30)でも同一event_id再送で予�
 test('決済金額検証: session.amount_totalがplan_codeの期待金額と食い違う場合は購入権を発行しない(fail-close)', async () => {
   const db = createTestDb();
   const env = createTestEnv(db);
-  const { webhookRes } = await purchasePlan(env, 'pack10', { amountTotalOverride: 499 }); // 500円のはずが499円しか払われていない体
+  const { webhookRes } = await purchasePlan(env, 'pack10', { amountTotalOverride: 299 }); // 300円のはずが299円しか払われていない体
   assert.equal(webhookRes.status, 200, 'Stripeへは200を返す(再送を止めるため)');
   const webhookBody = await webhookRes.json();
   assert.equal(webhookBody.ignored, 'amount_mismatch');
@@ -185,7 +185,7 @@ test('マイ予測: access_tokenで購入日時・件数・6数字・prediction_
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.plan_code, 'pack10');
-  assert.equal(body.amount, 500);
+  assert.equal(body.amount, 300);
   assert.equal(body.purchase_count, 10);
   assert.ok(typeof body.purchased_at === 'string' && body.purchased_at.length > 0, '購入日時が含まれる');
   assert.equal(body.predictions.length, 10);

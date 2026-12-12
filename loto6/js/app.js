@@ -126,9 +126,9 @@
    * 【有料Stripe決済（稼働）】プラン選択→/api/checkout/create→Stripe Checkout。
    * 無料生成(startFreeGenerate)は削除せず温存（FREE BETA再開時用）。
    * ============================================================ */
-  // 販売プランは5予測・300円（pack5）のみ。金額・件数はサーバー側(plans.js)が正本。
-  const PLAN_CODE = 'pack5';
-  const PLAN_COUNT = 5;
+  // 販売プランは10予測・300円（pack10）のみ（初回の5予測無料は /api/welcome/generate）。金額・件数はサーバー側(plans.js)が正本。
+  const PLAN_CODE = 'pack10';
+  const PLAN_COUNT = 10;
 
   async function startCheckout() {
     if (busy) return;
@@ -175,4 +175,66 @@
     }
   }
   generateBtn.addEventListener('click', startCheckout);
+
+  /* ============================================================
+   * 初回5予測の無料提供（お一人様1回・ブラウザごと）。サーバー側(/api/welcome/generate)が
+   * 付与済みかどうかを判定する。このJSは案内を出すだけで、制限そのものの防衛線ではない。
+   * 付与後は、既存どおり claim_token を result ページへ渡して数字を受け取る（6球演出は無変更）。
+   * ============================================================ */
+  const welcomeBtn = document.getElementById('welcomeBtn');
+  const WELCOME_USED_KEY = 'loto6_welcome_used';
+  function welcomeAlreadyUsedLocally() {
+    try { return localStorage.getItem(WELCOME_USED_KEY) === '1'; } catch (_) { return false; }
+  }
+  async function startWelcome() {
+    if (busy) return;
+    if (isQaMode()) { location.href = `/loto6/result/index.html?qa=1&count=5`; return; }
+    busy = true;
+    welcomeBtn.disabled = true;
+    generateBtn.disabled = true;
+    errorMsg.classList.remove('is-visible');
+    try {
+      const apiBase = window.ApiConfig && window.ApiConfig.BASE_URL;
+      if (!apiBase || apiBase.includes('REPLACE_WITH_WORKER_URL')) throw new Error('api_not_configured');
+      const res = await fetch(`${apiBase}/api/welcome/generate`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ anon_id: getOrCreateAnonId() }),
+      });
+      let body = null;
+      try { body = await res.json(); } catch (_) {}
+      if (!res.ok) {
+        const code = body && body.error && body.error.code ? body.error.code : `http_${res.status}`;
+        throw new Error(code);
+      }
+      if (!body.claim_token) throw new Error('invalid_welcome_response');
+      try { localStorage.setItem(WELCOME_USED_KEY, '1'); } catch (_) {}
+      sessionStorage.setItem('loto6_claim_token', body.claim_token);
+      sessionStorage.removeItem('loto6_access_token');
+      try {
+        const lo = document.getElementById('lowOverlapOpt');
+        if (lo && lo.checked) sessionStorage.setItem('loto6_mode', 'lowoverlap');
+        else sessionStorage.removeItem('loto6_mode');
+      } catch (_) {}
+      location.assign('/loto6/result/index.html');
+    } catch (err) {
+      console.error('Welcome generate failed', err);
+      if (err && err.message === 'welcome_already_used') {
+        try { localStorage.setItem(WELCOME_USED_KEY, '1'); } catch (_) {}
+        welcomeBtn.hidden = true;
+        errorMsg.textContent = '初回無料は、すでにご利用済みです。';
+      } else {
+        const safeCode = String((err && err.message) || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+        errorMsg.textContent = `無料分を生成できませんでした（${safeCode}）。`;
+        welcomeBtn.disabled = false;
+      }
+      errorMsg.classList.add('is-visible');
+      generateBtn.disabled = false;
+      busy = false;
+    }
+  }
+  if (welcomeBtn) {
+    if (!welcomeAlreadyUsedLocally()) welcomeBtn.hidden = false;
+    welcomeBtn.addEventListener('click', startWelcome);
+  }
 })();
