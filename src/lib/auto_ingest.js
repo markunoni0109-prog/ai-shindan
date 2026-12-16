@@ -1,11 +1,19 @@
-// 当せん番号の自動取り込み（みずほ銀行の公式CSVから、次の回だけを追加）。
+// 当せん番号の自動取り込み（みずほ銀行の公式ファイルから、次の回だけを追加）。
+// - みずほは、回ごとに1ファイル（例: 第2163回 = A1022163.CSV、文字コードは Shift_JIS）を公開している。
 // - 追加のみ（INSERT OR IGNORE）。既存の抽せん結果は、変更・削除しない。
-// - 「いま登録済みの最後の回 + 1」だけ受け付ける。数字・日付が不正なら何もしない。
+// - 「いま登録済みの最後の回 + 1」だけ受け付ける。回号・数字・日付が不正なら何もしない。
 // - 失敗しても例外を投げない（研究・購入の処理を止めない）。
 // - 採点は、既存の自動処理（研究のcron・catchUpPredictions）が行う。ここでは行わない。
-export const MIZUHO_LOTO6_CSV = 'https://www.mizuhobank.co.jp/retail/takarakuji/loto/loto6/csv/A10006.CSV';
-const TAIL_BYTES = 6000; // 末尾だけ読む（CPU節約）
+export const MIZUHO_LOTO6_FILE_BASE = 'https://www.mizuhobank.co.jp/retail/takarakuji/loto/loto6/csv/';
+export const drawFileUrl = (n) => `${MIZUHO_LOTO6_FILE_BASE}A102${n}.CSV`;
 const DAY = 86400000;
+
+/** バイト列を、1バイト=1文字の文字列にする（TextDecoderの'latin1'は0x80〜0x9Fが別の文字になるので使わない） */
+export function bytesToBinary(buf) {
+  let s = '';
+  for (let i = 0; i < buf.length; i++) s += String.fromCharCode(buf[i]);
+  return s;
+}
 
 /** JSTの「年-月-日」文字列と、その日0時(UTC換算)のms */
 export function jstParts(ms) {
@@ -16,22 +24,34 @@ export function jstParts(ms) {
 }
 const ymdToMs = (s) => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
 
-/** CSV末尾のテキストから、行を新しい順にパースする。不正な行は捨てる。 */
-export function parseRows(text) {
-  const out = [];
-  for (const line of String(text).split(/\r?\n/)) {
-    const c = line.trim().split(',');
-    if (c.length < 9 || !/^\d+$/.test(c[0])) continue;
-    const m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(c[1]);
-    if (!m) continue;
-    const nums = c.slice(2, 8).map(Number).sort((a, b) => a - b);
-    const bonus = Number(c[8]);
-    const ok = nums.every((n) => Number.isInteger(n) && n >= 1 && n <= 43) && new Set(nums).size === 6
-      && Number.isInteger(bonus) && bonus >= 1 && bonus <= 43 && !nums.includes(bonus);
-    if (!ok) continue;
-    out.push({ draw_number: Number(c[0]), draw_date: `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`, numbers: nums, bonus });
+/**
+ * 1回分のファイル（Shift_JISを latin1 として読んだ文字列）から、結果を取り出す。
+ * 形式（日本語部分は2バイト文字なので、数字と区切りだけを手がかりにする）:
+ *   第2163回ロト６,…,令和8年12月14日,…
+ *   本数字,05,15,21,27,36,40,ボーナス数字,38
+ * 読めない・不正なときは null。
+ */
+export function parseDrawFile(text) {
+  const lines = String(text).split(/\r?\n/);
+  let draw_number = null, draw_date = null;
+  for (const line of lines) {
+    const h = /^\x91\xe6(\d{1,5})\x89\xf1/.exec(line);
+    if (!h) continue;
+    draw_number = Number(h[1]);
+    const d = /,\x97\xdf\x98a(\d{1,2})\x94N(\d{1,2})\x8c\x8e(\d{1,2})\x93\xfa/.exec(line);
+    if (d) draw_date = `${2018 + Number(d[1])}-${d[2].padStart(2, '0')}-${d[3].padStart(2, '0')}`;
+    break;
   }
-  return out;
+  if (!draw_number || !draw_date) return null;
+  const line = lines.find((l) => l.startsWith('\x96{\x90\x94\x8e\x9a,'));
+  if (!line) return null;
+  const c = line.trim().split(',');
+  if (c.length < 9) return null;
+  const nums = c.slice(1, 7).map((x) => (/^\d{1,2}$/.test(x) ? Number(x) : NaN)).sort((a, b) => a - b);
+  const bonus = /^\d{1,2}$/.test(c[8]) ? Number(c[8]) : NaN;
+  const ok = nums.every((n) => Number.isInteger(n) && n >= 1 && n <= 43) && new Set(nums).size === 6
+    && Number.isInteger(bonus) && bonus >= 1 && bonus <= 43 && !nums.includes(bonus);
+  return ok ? { draw_number, draw_date, numbers: nums, bonus } : null;
 }
 
 /**
@@ -48,12 +68,15 @@ export async function autoIngestDraw(db, nowMs, fetchFn = fetch) {
     const after1930 = now.hour > 19 || (now.hour === 19 && now.minute >= 30);
     if (gapDays < 3 || (gapDays < 5 && !after1930)) return { status: 'skipped', reason: 'too_early' };
 
-    const res = await fetchFn(MIZUHO_LOTO6_CSV, { headers: { 'user-agent': 'ai-hunter-research/1.0' } });
+    const expected = last.n + 1;
+    const res = await fetchFn(`${drawFileUrl(expected)}?t=${nowMs}`, { headers: { 'user-agent': 'ai-hunter-research/1.0' } });
+    if (res.status === 404) return { status: 'not_yet', expected };
     if (!res.ok) return { status: 'error', reason: `http_${res.status}` };
     const buf = new Uint8Array(await res.arrayBuffer());
-    const tail = new TextDecoder('latin1').decode(buf.slice(Math.max(0, buf.length - TAIL_BYTES)));
-    const row = parseRows(tail).find((r) => r.draw_number === last.n + 1);
-    if (!row) return { status: 'not_yet', expected: last.n + 1 };
+    if (buf.length > 20000) return { status: 'error', reason: 'too_large' };
+    const row = parseDrawFile(bytesToBinary(buf));
+    if (!row) return { status: 'error', reason: 'unparseable' };
+    if (row.draw_number !== expected) return { status: 'error', reason: 'draw_number_mismatch' };
 
     // 日付の妥当性：前回より後、かつ今日(JST)より未来でない
     const rowMs = ymdToMs(row.draw_date);
