@@ -50,6 +50,41 @@
     return data.per_draw.filter(function (r) { return r.series === state.series && r.scope === state.scope && r.grp === grp; });
   }
 
+  function probAtLeast(k) { var s = 0; for (var i = k; i <= 6; i++) s += hyper(i); return s; }
+  function signed(x) { var v = Math.round(x * 10) / 10; return (v > 0 ? '+' : v < 0 ? '\u2212' : '\u00b1') + Math.abs(v).toFixed(1); }
+  function cmpRow(label, color, valueText, diffText, width, dashed) {
+    var bar = el('div', { class: 'bar', style: 'width:' + Math.max(width, 1) + '%;' + (dashed ? 'background:transparent;border:1px dashed var(--ref)' : 'background:' + color) });
+    var val = el('div', { class: 'val' }, [el('b', { text: valueText })]);
+    if (diffText) val.appendChild(el('span', { class: 'diff', text: ' 目安より ' + diffText }));
+    return el('div', { class: 'cmp' }, [el('span', { text: label }), el('div', { class: 'barwrap' }, [bar]), val]);
+  }
+  function scopeSummary() {
+    var rows = rowsFor(data.totals);
+    var A = rows.filter(function (x) { return x.grp === 'analysis'; })[0];
+    var C = rows.filter(function (x) { return x.grp === 'control'; })[0];
+    if (!A && !C) return [emptyBox()];
+    var base = A || C, n = base.tickets_checked;
+    var follow = state.scope === 'follow_up';
+    var unit = follow ? '件' : '口';
+    var head = follow
+      ? '作ったあとの、別の抽せんとの照合：のべ ' + n + ' 件（各群）／' + base.draws + ' 回分の抽せん'
+      : base.first_draw_date + ' 〜 ' + base.last_draw_date + '（' + base.draws + ' 回分）／各群 ' + n + ' 口';
+    var out = [el('p', { class: 'note', text: head })];
+    [[3, '3個以上一致した' + (follow ? '件数' : '口数')], [4, '4個以上一致した' + (follow ? '件数' : '口数')]].forEach(function (def) {
+      var k = def[0], pk = probAtLeast(k), exp = n * pk;
+      function cnt(r) { return k === 3 ? r.m3 + r.m4 + r.m5 + r.m5b + r.m6 : r.m4 + r.m5 + r.m5b + r.m6; }
+      var vals = []; if (A) vals.push(cnt(A)); if (C) vals.push(cnt(C)); vals.push(exp);
+      var max = Math.max.apply(null, vals) * 1.15 || 1;
+      var box = el('div', { class: 'card2' }, [el('h3', { text: def[1] }), el('p', { class: 'note', text: '青と黄は実際の数。点線は、無作為に選んだ場合の目安です' })]);
+      if (A) box.appendChild(cmpRow('分析版', COLORS.analysis, cnt(A) + unit + '（' + pct(cnt(A) / n) + '）', signed(cnt(A) - exp), cnt(A) / max * 100, false));
+      if (C) box.appendChild(cmpRow('無作為', COLORS.control, cnt(C) + unit + '（' + pct(cnt(C) / n) + '）', signed(cnt(C) - exp), cnt(C) / max * 100, false));
+      box.appendChild(cmpRow('偶然なら', COLORS.ref, '約' + (Math.round(exp * 10) / 10) + unit + '（' + pct(pk) + '）', '', exp / max * 100, true));
+      out.push(box);
+    });
+    out.push(el('p', { class: 'note', text: '「目安より」は、実際の数から偶然の目安を引いた計算結果です。数が少ないうちは、1つ増減するだけで大きく動きます。' }));
+    return out;
+  }
+
   function summaryTable() {
     var rows = rowsFor(data.totals);
     if (!rows.length) return emptyBox();
@@ -156,14 +191,22 @@
   function render() {
     charts.forEach(function (c) { c.destroy(); }); charts = [];
     root.textContent = '';
-    var ctrl = el('div', { class: 'ctrl' }, [select('sel-series', '系列', SERIES, 'series'), select('sel-scope', '範囲', SCOPE, 'scope')]);
-    root.appendChild(panel('表示の切り替え', [ctrl, el('p', { class: 'note', text: '対象回：予測が指定した抽せんとの照合（正式な実績）。長期追跡：生成後に行われた、対象回以外の抽せんとの照合（別記録）。両者は混ぜません。' })]));
-    root.appendChild(panel('概要', [summaryTable()]));
+    var ctrl = el('div', { class: 'ctrl' }, [select('sel-series', '系列', SERIES, 'series')]);
+    var sw = el('div', { class: 'sw2', role: 'group', 'aria-label': '表示する範囲' });
+    [['target', '正式な実績', 'その回のために作った数字を、その回の抽せんと照合'], ['follow_up', 'あとから見た追跡', '同じ数字を、作ったあとの別の抽せんと照合（別の記録）']].forEach(function (d) {
+      var b = el('button', { type: 'button', 'aria-pressed': state.scope === d[0] ? 'true' : 'false' }, [el('b', { text: d[1] }), el('span', { text: d[2] })]);
+      b.addEventListener('click', function () { state.scope = d[0]; render(); });
+      sw.appendChild(b);
+    });
+    var nowbar = el('div', { class: 'nowbar' }, [document.createTextNode('いま見ているのは：'), el('b', { text: state.scope === 'target' ? '正式な実績' : 'あとから見た追跡（別の記録）' }), el('span', { class: 'sub', text: '　（ほかの範囲とは混ぜていません）' })]);
+    root.appendChild(panel('表示の切り替え', [ctrl, sw, nowbar, el('p', { class: 'note', text: '正式な実績：その回のために作った数字を、その回の抽せんとだけ照合したもの。あとから見た追跡：作ったあとに行われた、別の抽せんとの照合（別記録）。両者は混ぜません。' })]));
+    root.appendChild(panel('概要', scopeSummary()));
+    root.appendChild(panel('詳しい集計', [summaryTable()]));
     root.appendChild(panel('抽せん回ごとの平均一致数', [lineChart(false)]));
     root.appendChild(panel('累積の平均一致数', [lineChart(true)]));
     root.appendChild(panel('一致数の分布（縦軸は対数）', [distChart(), el('p', { class: 'note', text: '灰色は、無作為に選んだ場合の理論上の割合です。' })]));
     root.appendChild(panel('生成からの経過と平均一致数', [elapsedChart()]));
-    root.appendChild(panel('4個以上の一致：実際と偶然の期待', [exposureChart(), el('p', { class: 'note', text: '同じ口を何回の抽せんと照合したかを考慮した、偶然での期待数です。' })]));
+    root.appendChild(panel('4個以上の一致：実際と偶然の期待（対象回と、あとから見た追跡の、合計）', [exposureChart(), el('p', { class: 'note', text: 'この図だけは、正式な実績と、あとから見た追跡を合わせた数です。同じ口を何回の抽せんと照合したかを考慮した、偶然での期待数です。' })]));
     root.appendChild(panel('記録一覧', [batchTable(), el('p', { class: 'note', text: '指紋は、抽せん前に公開される唯一の情報です。抽せん後に全口を公開し、誰でも指紋を再計算して確かめられます。' })]));
   }
 
