@@ -29,6 +29,7 @@ small{color:#666}
 <div id="out" hidden></div>
 <button id="go" hidden>この内容で登録する</button>
 <button id="cancel" class="sub" hidden>やめる</button>
+<button id="diag" class="sub">自動取り込みの確認（登録はしません）</button>
 <script src="../js/api-config.js"></script>
 <script>
 (function(){
@@ -67,6 +68,23 @@ small{color:#666}
       try{localStorage.setItem(KEY,$('key').value.trim())}catch(e){}
       pending=p;show(fmt(p)+'\n\n間違いなければ、下の「登録する」を押します。','ok');$('go').hidden=false;$('cancel').hidden=false;
     }).catch(function(){$('check').disabled=false;show('通信できませんでした。電波を確認して、もう一度どうぞ','ng')});
+  };
+  var STEP={not_published:'みずほに、まだファイルがありません（抽せん直後なら、少し待ちます）',readable:'ファイルを読めました。自動で登録できる状態です',fetch_failed:'みずほに接続できませんでした（こちらの通信の問題です）',http_error:'みずほが、エラーを返しました（アクセスを断られた可能性があります）',unparseable:'ファイルは取れましたが、中身を読めませんでした',draw_number_mismatch:'別の回のファイルが返ってきました',no_base_draw:'基準になる前回の結果がありません',error:'内部エラー'};
+  $('diag').onclick=function(){
+    if(!$('key').value.trim()){show('合言葉を入れてください','ng');return}
+    $('diag').disabled=true;
+    fetch(base()+'/api/admin/ingest-check',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+$('key').value.trim()},body:'{}'}).then(function(r){return r.json().catch(function(){return {}}).then(function(j){return {status:r.status,body:j}})}).then(function(r){
+      $('diag').disabled=false;
+      if(r.status===401){show('合言葉が違います','ng');return}
+      var b=r.body||{};var t=(STEP[b.step]||b.step||'不明')+'\n\n探している回: 第'+b.expected+'回\n結果: '+b.step+'\n自動取り込み: '+(b.auto_ingest_enabled?'オン':'オフ')+'\n時刻: '+(b.now_jst||'')+'\n取りにいく時間帯: '+(b.gate_open?'はい':'いいえ');
+      if(b.http_status!==undefined)t+='\nみずほの応答: '+b.http_status;
+      if(b.fetch_error)t+='\n接続エラー: '+b.fetch_error;
+      if(b.content_type)t+='\n形式: '+b.content_type;
+      if(b.bytes!==undefined)t+='\n大きさ: '+b.bytes;
+      if(b.parsed)t+='\n読めた内容: 第'+b.parsed.draw_number+'回 '+b.parsed.draw_date+' '+b.parsed.numbers.join('-')+' ボーナス'+b.parsed.bonus;
+      if(b.head)t+='\n先頭: '+b.head;
+      show(t,b.step==='readable'?'ok':'ng');
+    }).catch(function(){$('diag').disabled=false;show('通信できませんでした','ng')});
   };
   $('cancel').onclick=function(){pending=null;$('go').hidden=true;$('cancel').hidden=true;$('out').hidden=true};
   $('go').onclick=function(){

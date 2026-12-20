@@ -90,3 +90,45 @@ export async function autoIngestDraw(db, nowMs, fetchFn = fetch) {
     return { status: 'error', reason: String(e && e.message || e).slice(0, 120) };
   }
 }
+
+/**
+ * 診断用（登録はしない）。「いま、Workerからみずほのファイルがどう見えるか」を返す。
+ * 取り込みが失敗した原因（通信できない／ブロックされる／まだ無い／読めない）を、画面で確認するためのもの。
+ */
+export async function inspectDrawFile(db, nowMs, fetchFn = fetch, drawNumber = null) {
+  const out = {};
+  try {
+    const last = await db.prepare('SELECT draw_number AS n, draw_date AS d FROM lottery_draws ORDER BY draw_number DESC LIMIT 1').first();
+    out.last_draw = last ? last.n : null;
+    out.expected = drawNumber || (last ? last.n + 1 : null);
+    if (!out.expected) return { ...out, step: 'no_base_draw' };
+    const now = jstParts(nowMs);
+    out.now_jst = `${now.ymd} ${String(now.hour).padStart(2, '0')}:${String(now.minute).padStart(2, '0')}`;
+    if (last) {
+      const gapDays = Math.floor((now.dayStartMs - ymdToMs(last.d)) / DAY);
+      const after1930 = now.hour > 19 || (now.hour === 19 && now.minute >= 30);
+      out.gate_open = !(gapDays < 3 || (gapDays < 5 && !after1930));
+      out.gap_days = gapDays;
+    }
+    out.url = drawFileUrl(out.expected);
+    let res;
+    try {
+      res = await fetchFn(`${out.url}?t=${nowMs}`, { headers: { 'user-agent': 'ai-hunter-research/1.0' } });
+    } catch (e) {
+      return { ...out, step: 'fetch_failed', fetch_error: String(e && e.name || 'Error') + ': ' + String(e && e.message || e).slice(0, 120) };
+    }
+    out.http_status = res.status;
+    out.content_type = (res.headers && res.headers.get && res.headers.get('content-type')) || null;
+    if (res.status === 404) return { ...out, step: 'not_published' };
+    const buf = new Uint8Array(await res.arrayBuffer());
+    out.bytes = buf.length;
+    out.head = bytesToBinary(buf.slice(0, 60)).replace(/[^\x20-\x7e]/g, '?');
+    if (!res.ok) return { ...out, step: 'http_error' };
+    const row = parseDrawFile(bytesToBinary(buf));
+    if (!row) return { ...out, step: 'unparseable' };
+    out.parsed = { draw_number: row.draw_number, draw_date: row.draw_date, numbers: row.numbers, bonus: row.bonus };
+    return { ...out, step: row.draw_number === out.expected ? 'readable' : 'draw_number_mismatch' };
+  } catch (e) {
+    return { ...out, step: 'error', error: String(e && e.message || e).slice(0, 120) };
+  }
+}

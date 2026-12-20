@@ -4,7 +4,7 @@ import { createCheckoutSession, verifyStripeSignature } from './lib/stripe.js';
 import { handleCheckoutSessionCompleted, WebhookIgnored } from './lib/webhook.js';
 import { checkRateLimit, clientIdentifier } from './lib/ratelimit.js';
 import { corsHeaders, handlePreflight } from './lib/cors.js';
-import { autoIngestDraw } from './lib/auto_ingest.js';
+import { autoIngestDraw, inspectDrawFile } from './lib/auto_ingest.js';
 import { processDraw, backfillPrediction, captureFeatures, catchUpPredictions } from './lib/tracking.js';
 import { publicSummary, purchaserDetail } from './lib/summary.js';
 import { runResearchTick, researchPublic, researchBatchPublic } from './lib/research.js';
@@ -707,6 +707,14 @@ async function handleDrawIngest(request,env,cors={}){
  await env.DB.prepare(`INSERT OR IGNORE INTO lottery_draws(draw_id,draw_number,draw_date,n1,n2,n3,n4,n5,n6,bonus_number,source) VALUES(?,?,?,?,?,?,?,?,?,?,?)`).bind(drawId,drawNumber,b.draw_date,...nums,Number(b.bonus_number),String(b.source||'manual_admin')).run(); const out=await processDraw(env.DB,drawId); return json({draw_id:drawId,...out},200,cors);
 }
 
+// 自動取り込みの診断（登録はしない）。合言葉（DRAW_INGEST_SECRET）が必要
+async function handleIngestCheck(request, env, cors = {}) {
+  const auth = request.headers.get('authorization');
+  if (!env.DRAW_INGEST_SECRET || auth !== `Bearer ${env.DRAW_INGEST_SECRET}`) return errorResponse(401, 'unauthorized', 'unauthorized', cors);
+  const r = await inspectDrawFile(env.DB, Date.now());
+  return json({ ...r, auto_ingest_enabled: env.AUTO_INGEST_ENABLED === 'true' }, 200, cors);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -770,6 +778,7 @@ export default {
       ) {
         return errorResponse(410, 'gone', 'この公開APIは終了しました。集計は /api/public/summary と /api/public/research をご利用ください', cors);
       }
+      if (request.method === 'POST' && pathname === '/api/admin/ingest-check') { return await handleIngestCheck(request, env, cors); }
       if (request.method === 'POST' && pathname === '/api/admin/draws') { return await handleDrawIngest(request,env,cors); }
       return errorResponse(404, 'not_found', 'not found', cors);
     } catch (err) {
