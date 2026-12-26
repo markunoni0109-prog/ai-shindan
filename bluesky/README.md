@@ -14,3 +14,9 @@ GitHub の Actions →「Bluesky daily post」→ 右上「…」→「Disable w
 
 ## 検査
 `python3 bluesky/test_post.py`（投稿前に毎回自動で実行される）
+
+## 日本語のロト6投稿（別の仕組み）
+- 月・木（抽せん日）と土の 8:07（日本時間）に、`posts_ja.json` の文を日付入りで1本
+- 年末年始（12/31〜1/3）は抽せんが休みなので出さない
+- 日本語の印を付けるので、英語設定の人には出にくい
+- 止めたいとき: Actions →「Bluesky LOTO6 post (ja)」→ Disable workflow

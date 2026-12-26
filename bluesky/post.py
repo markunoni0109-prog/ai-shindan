@@ -34,7 +34,7 @@ def facets(text):
         s = len(text[:m.start()].encode("utf-8")); e = s + len(m.group(0).encode("utf-8"))
         out.append({"index": {"byteStart": s, "byteEnd": e},
                     "features": [{"$type": "app.bsky.richtext.facet#link", "uri": m.group(0)}]})
-    for m in re.finditer(r"(?:(?<=\s)|^)#([A-Za-z0-9_]+)", text):
+    for m in re.finditer(r"(?:(?<=\s)|^)#(\w+)", text):
         s = len(text[:m.start()].encode("utf-8")); e = s + len(m.group(0).encode("utf-8"))
         out.append({"index": {"byteStart": s, "byteEnd": e},
                     "features": [{"$type": "app.bsky.richtext.facet#tag", "tag": m.group(1)}]})
@@ -62,6 +62,25 @@ def next_post(posts, recent):
         if t not in sent:
             return t
     return None
+
+
+JST = timezone(timedelta(hours=9))
+WD = "月火水木金土日"
+
+
+def ja_post(day, ja):
+    """日本語ロト6投稿。day: 日本時間の日付。月・木=抽せん日、土=週末。それ以外はNone。"""
+    if (day.month == 12 and day.day == 31) or (day.month == 1 and day.day <= 3):
+        return None  # 年末年始は抽せんが休みのため出さない
+    wd = day.weekday()  # 月=0
+    if wd in (0, 3):
+        pool = ja["draw_day"]
+    elif wd == 5:
+        pool = ja["saturday"]
+    else:
+        return None
+    n = day.isocalendar()[1] * 2 + (1 if wd == 3 else 0)  # 週と曜日で順番に回す
+    return pool[n % len(pool)].replace("{date}", f"{day.month}/{day.day}（{WD[wd]}）")
 
 
 def api(method, path, token=None, body=None, raw=None, ctype="application/json"):
@@ -124,23 +143,31 @@ def sync_profile(token, did, want, dry):
 
 def main():
     dry = os.environ.get("DRY_RUN") == "1"
+    jamode = os.environ.get("POST_SET") == "ja"
     posts = load("posts.json"); check_posts(posts)
+    ja = load("posts_ja.json")
     want = load("profile.json")
     handle = os.environ.get("BSKY_HANDLE"); pw = os.environ.get("BSKY_APP_PASSWORD")
     if not handle or not pw:
         if dry:
-            print("（ログイン情報なし・確認だけ）次に投稿する予定:\n" + posts[0]); return
+            first = ja_post(datetime.now(JST).date(), ja) if jamode else posts[0]
+            print("（ログイン情報なし・確認だけ）次に投稿する予定:\n" + str(first)); return
         sys.exit("BSKY_HANDLE と BSKY_APP_PASSWORD をGitHubのSecretsに入れてください")
     s = api("POST", "com.atproto.server.createSession", body={"identifier": handle, "password": pw})
     token, did = s["accessJwt"], s["did"]
-    sync_profile(token, did, want, dry)
-    t = next_post(posts, recent_posts(token, did))
+    if jamode:
+        t = ja_post(datetime.now(JST).date(), ja)
+        if t is not None and t in {x for x, _ in recent_posts(token, did)}:
+            t = None  # 今日の分は投稿済み
+    else:
+        sync_profile(token, did, want, dry)
+        t = next_post(posts, recent_posts(token, did))
     if t is None:
         print("投稿: 今日は投稿しない（投稿済み、または一覧を全部投稿済み）"); return
     print(("（確認だけ）" if dry else "") + "投稿する:\n" + t)
     if dry:
         return
-    rec = {"$type": "app.bsky.feed.post", "text": t, "langs": ["en"],
+    rec = {"$type": "app.bsky.feed.post", "text": t, "langs": ["ja" if jamode else "en"],
            "createdAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")[:-4] + "Z"}
     fc = facets(t)
     if fc:
