@@ -19,4 +19,5 @@ GitHub の Actions →「Bluesky daily post」→ 右上「…」→「Disable w
 - 月・木（抽せん日）と土の 8:07（日本時間）に、`posts_ja.json` の文を日付入りで1本
 - 年末年始（12/31〜1/3）は抽せんが休みなので出さない
 - 日本語の印を付けるので、英語設定の人には出にくい
+- ログイン情報は Secrets の BSKY_JA_HANDLE と BSKY_JA_APP_PASSWORD（英語用とは別。同じアカウントに混ぜるなら英語用と同じ値を入れる）
 - 止めたいとき: Actions →「Bluesky LOTO6 post (ja)」→ Disable workflow
