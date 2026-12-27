@@ -1,0 +1,6 @@
+{
+  "_説明": "週報で数字を集めるBlueskyアカウント。日本語ロト6アカウントができたら追加する。",
+  "bluesky": [
+    {"label": "Bluesky 英語（AI HUNTER）", "handle": "aipatternlab.bsky.social", "queue": "bluesky/posts.json"}
+  ]
+}

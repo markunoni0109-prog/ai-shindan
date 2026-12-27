@@ -1,0 +1,11 @@
+{
+  "_説明": "サイトの見張り対象。毎朝チェックし、開けないページがあればGitHubから失敗メールが届く。",
+  "pages": [
+    {"name": "トップページ", "url": "https://ai-hunter.jp/"},
+    {"name": "ロト6ガチャ", "url": "https://ai-hunter.jp/loto6/"},
+    {"name": "ロト6 研究データ", "url": "https://ai-hunter.jp/loto6/research/"},
+    {"name": "利益改善ツール（原価計算）", "url": "https://ai-hunter.jp/genka/"},
+    {"name": "競馬ハンター", "url": "https://ai-hunter.jp/keiba_hunter.html"},
+    {"name": "ロト6 API（集計）", "url": "https://ai-shindan.markun-oni0109.workers.dev/api/public/summary", "json": true}
+  ]
+}

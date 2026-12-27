@@ -1,0 +1,22 @@
+# AI HUNTER サイトの見張り（毎朝 6:17 日本時間）
+# ops/urls.json のページが開けるか確認。開けなければこの実行が失敗し、GitHubから失敗メールが届く。
+name: Site monitor
+on:
+  schedule:
+    - cron: "17 21 * * *"   # 21:17 UTC = 6:17 JST
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 検査
+        run: python3 ops/test_ops.py
+      - name: 見張り
+        run: python3 ops/monitor.py

@@ -1,0 +1,32 @@
+# AI HUNTER 月曜の週報（毎週月曜 7:23 日本時間）
+# GitHubの Issues に報告を1件出し、創業者を@で呼んで通知メールを届ける。前の週の報告は自動で閉じる。
+name: Weekly report
+on:
+  schedule:
+    - cron: "23 22 * * 0"   # 日曜 22:23 UTC = 月曜 7:23 JST
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "確認だけ（Issueを作らない）なら 1"
+        required: false
+        default: "0"
+permissions:
+  contents: read
+  issues: write
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 検査
+        run: python3 ops/test_ops.py
+      - name: 週報
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER_MENTION: markunoni0109-prog
+          DRY_RUN: ${{ github.event.inputs.dry_run || '0' }}
+        run: python3 ops/weekly_report.py
