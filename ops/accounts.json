@@ -1,6 +1,14 @@
 {
-  "_説明": "週報で数字を集めるBlueskyアカウント。日本語ロト6アカウントができたら追加する。",
+  "_説明": "週報で数字を集めるBlueskyアカウント。新しいアカウントができたらここに足す。Xは料金がかかるため週報の対象外（手で確認）。",
   "bluesky": [
-    {"label": "Bluesky 英語（AI HUNTER）", "handle": "aipatternlab.bsky.social", "queue": "bluesky/posts.json"}
+    {
+      "label": "Bluesky 英語（AI HUNTER）",
+      "handle": "aipatternlab.bsky.social",
+      "queue": "bluesky/posts.json"
+    },
+    {
+      "label": "Bluesky 英語（Coffee & City Walks・T-007）",
+      "handle": "coffeecitywalks.bsky.social"
+    }
   ]
 }
